@@ -1,0 +1,1 @@
+The Gradle wrapper JAR and platform-specific scripts are not bundled. Open in Android Studio; it can use the configured Gradle distribution. Alternatively run `gradle wrapper` with Gradle installed.

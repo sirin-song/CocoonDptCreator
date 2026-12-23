@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.84"
+        android:scaleY="0.84"
+        android:translateX="-1.5"
+        android:translateY="1">
+
+        <!-- Document soft shadow -->
+        <path
+            android:fillAlpha="0.32"
+            android:fillColor="#FF071018"
+            android:pathData="M36,28 L62,28 L75,41 L75,79 Q75,84 70,84 L36,84 Q31,84 31,79 L31,33 Q31,28 36,28 Z" />
+
+        <!-- Main file/document sheet -->
+        <path
+            android:pathData="M34,25 L60,25 L73,38 L73,76 Q73,81 68,81 L34,81 Q29,81 29,76 L29,30 Q29,25 34,25 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="73"
+                    android:endY="81"
+                    android:startX="29"
+                    android:startY="25"
+                    android:type="linear">
+                    <item
+                        android:color="#FFFFF6E3"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#FFF5E6C8"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Folded corner dog-ear -->
+        <path
+            android:fillColor="#FFE2C184"
+            android:pathData="M60,25 L60,34 Q60,38 64,38 L73,38 Z" />
+
+        <!-- ScummVM green retro header bar -->
+        <path
+            android:fillColor="#FF25A55F"
+            android:pathData="M35,34 L55,34 L55,39 L35,39 Z" />
+
+        <!-- Tag brackets [ ... ] representing [scummvm_id] -->
+        <path
+            android:fillColor="#FF1B4D5E"
+            android:pathData="M35,45 L40,45 L40,48 L38,48 L38,55 L40,55 L40,58 L35,58 Z" />
+        <path
+            android:fillColor="#FF1B4D5E"
+            android:pathData="M54,45 L59,45 L59,58 L54,58 L54,55 L56,55 L56,48 L54,48 Z" />
+        <path
+            android:fillColor="#FF25A55F"
+            android:pathData="M42,49.5 L52,49.5 L52,53.5 L42,53.5 Z" />
+
+        <!-- Secondary document line -->
+        <path
+            android:fillColor="#FFA9B6BD"
+            android:pathData="M35,65 L47,65 L47,69 L35,69 Z" />
+
+        <!-- Launch tag shadow -->
+        <path
+            android:fillAlpha="0.35"
+            android:fillColor="#FF071018"
+            android:pathData="M48,71 L57,60 L79,60 Q83,60 83,64 L83,78 Q83,82 79,82 L57,82 Z" />
+
+        <!-- ScummVM orange/amber .DPT launch tag -->
+        <path
+            android:pathData="M47,69 L56,58 L78,58 Q82,58 82,62 L82,76 Q82,80 78,80 L56,80 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="82"
+                    android:endY="80"
+                    android:startX="47"
+                    android:startY="58"
+                    android:type="linear">
+                    <item
+                        android:color="#FFFFA630"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#FFE86A17"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Tag eyelet ring & punch hole -->
+        <path
+            android:fillColor="#FFFFDF9E"
+            android:pathData="M56,69m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+        <path
+            android:fillColor="#FF132232"
+            android:pathData="M56,69m-2.3,0a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+
+        <!-- Launch play arrow inside tag -->
+        <path
+            android:fillColor="#FFFFF7E6"
+            android:pathData="M66,63 L76,69 L66,75 Z" />
+    </group>
+</vector>

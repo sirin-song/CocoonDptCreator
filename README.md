@@ -1,0 +1,77 @@
+# Cocoon DPT Creator
+
+A native Android utility for creating ScummVM `.dpt` tag files for Cocoon Launcher.
+
+## Requirements
+- Android Studio with JDK 17
+- Android SDK Platform 35
+- Android device/emulator running Android 11 (API 30) or newer
+
+## Open and build
+1. Extract this project.
+2. Open the `CocoonDptCreator` folder in Android Studio.
+3. Allow Gradle sync and install missing SDK components if prompted.
+4. Run the `app` configuration on an Android 11+ device.
+
+## Usage
+1. Tap **Import list** and select `scummvm.ini`, a supported CSV file, or a JSON list. INI imports show a preview; choose the profiles to add.
+2. Tap **Cocoon folder** and choose Cocoon's `scummvm` platform directory using Android's folder picker.
+3. Tap **Check existing DPT files** to scan the selected folder. The app reports how many `.dpt` files exist, which expected filenames already match this library, and which are missing.
+4. Tap **Generate & export DPT files**. Existing files are skipped, never overwritten.
+
+Each generated file contains exactly one ScummVM tag line, for example:
+
+    [scummvm_id] sword1-win-gb
+
+## ScummVM INI import
+
+- Every game section with a non-empty `gameid` is treated as a game profile.
+- Global `[scummvm]` and `[cloud]` sections are ignored; sections without `gameid` are also ignored.
+- The INI section name is stored as the ScummVM target and written after `[scummvm_id]`.
+- The `description` value is used as the display title.
+- The `gameid` value is deliberately not substituted for the section name. For example, `[sword1-win-gb]` has `gameid=sword1`, but the DPT target remains `sword1-win-gb`.
+
+The supplied `scummvm.ini` was checked against this parser logic: it contains 36 game profiles.
+
+## CSV and JSON imports
+
+CSV header must contain `title` and `scummvm_id` columns:
+
+    title,scummvm_id
+    The Secret of Monkey Island,monkey
+    Beneath a Steel Sky,sky
+
+JSON format:
+
+    {
+      "games": [
+        {"title": "The Secret of Monkey Island", "scummvmId": "monkey"},
+        {"title": "Beneath a Steel Sky", "scummvmId": "sky"}
+      ]
+    }
+
+## Notes
+- CSV parsing remains a simple comma-separated parser; quoted commas are not handled.
+- Duplicate targets in an imported file are collapsed. Existing library entries are unchecked by default in the import preview and are never replaced by the import action.
+- Existing DPT detection scans the selected directory's top level and compares expected filenames using the app's title-based `.dpt` naming convention.
+- The export action rechecks existing filenames immediately before creating files and skips matches. It does not overwrite.
+- The selected folder URI is currently held for the app session; a later iteration can persist it across restarts.
+- The ScummVM target IDs must match the actual ScummVM launch targets. The app does not query ScummVM's running process or infer target IDs from `gameid`.
+- This update has not been built or run in an Android emulator in this environment. Please run Gradle sync/build in Android Studio and report any errors for correction.
+
+
+### v0.2.5
+- Export checks actual SAF child-document display names before creating files.
+- Existing filenames are compared case-insensitively and skipped.
+- If a document provider still auto-renames a collision (for example, adding `(1)`), the newly created duplicate is deleted and counted as skipped.
+
+
+### v0.2.7
+- Create `.dpt` files using a dedicated `application/x-cocoon-dpt` MIME type instead of `text/plain`, preventing storage providers from appending `.txt` to the requested filename.
+
+
+## ScummVM INI synchronization (v0.2.7)
+
+Importing a file named `scummvm.ini` now performs an authoritative synchronization: the Room library is replaced with the game entries from the INI, including updated descriptions/titles, and entries absent from the INI are removed. The manual add/edit/delete controls have been removed because Cocoon can only launch targets registered in ScummVM's configuration.
+
+When a Cocoon folder is selected, the synchronization preview also identifies app-format `.dpt` files by reading their embedded `[scummvm_id]` target. After confirmation, DPT files whose target is absent from the new INI are deleted. Unreadable or unrecognized DPT files are preserved. The user sees a preview before any changes are applied.
