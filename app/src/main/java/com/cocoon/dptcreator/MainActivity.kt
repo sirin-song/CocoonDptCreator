@@ -2,6 +2,7 @@ package com.cocoon.dptcreator
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
@@ -31,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.documentfile.provider.DocumentFile
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.cocoon.dptcreator.data.AppDatabase
@@ -60,7 +64,11 @@ private fun CocoonApp(db: AppDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val games by db.gameDao().observeAll().collectAsState(initial = emptyList())
-    var selectedTree by remember { mutableStateOf<Uri?>(null) }
+    val prefs = remember(context) { context.getSharedPreferences("cocoon_prefs", Context.MODE_PRIVATE) }
+    var selectedTree by remember { mutableStateOf(loadSavedTreeUri(context, prefs)) }
+    val selectedFolderName = remember(selectedTree) {
+        selectedTree?.let { DocumentFile.fromTreeUri(context, it)?.name }
+    }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var importPreview by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
@@ -71,8 +79,8 @@ private fun CocoonApp(db: AppDatabase) {
     var syncUpdateCount by remember { mutableIntStateOf(0) }
     var syncRemoveCount by remember { mutableIntStateOf(0) }
     var existingReport by remember { mutableStateOf<ExistingDptReport?>(null) }
+    var showCleanupConfirm by remember { mutableStateOf(false) }
 
-    val prefs = remember(context) { context.getSharedPreferences("cocoon_prefs", Context.MODE_PRIVATE) }
     var showServerDialog by remember { mutableStateOf(false) }
     var serverAddress by remember {
         mutableStateOf(prefs.getString("scummvm_server_url", ScummVmServerClient.DEFAULT_ADDRESS) ?: ScummVmServerClient.DEFAULT_ADDRESS)
@@ -108,12 +116,17 @@ private fun CocoonApp(db: AppDatabase) {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            prefs.edit { putString(PREF_FOLDER_URI, uri.toString()) }
             selectedTree = uri
             existingReport = null
-            message = "Cocoon ScummVM folder selected."
+            val folderLabel = DocumentFile.fromTreeUri(context, uri)?.name
+            message = folderLabel?.let { "Cocoon ScummVM folder selected: $it" }
+                ?: "Cocoon ScummVM folder selected."
         }
     }
 
@@ -208,7 +221,11 @@ private fun CocoonApp(db: AppDatabase) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    selectedTree?.let { "Export destination selected" } ?: "Select Cocoon's ScummVM directory to enable export.",
+                    if (selectedTree != null) {
+                        "Selected folder: ${selectedFolderName ?: "Cocoon ScummVM folder"}"
+                    } else {
+                        "Select Cocoon's ScummVM directory to enable export."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -224,7 +241,8 @@ private fun CocoonApp(db: AppDatabase) {
                                 }
                                 val report = existingReport!!
                                 message = "Folder scan complete: ${report.totalDptFiles} .dpt files found; " +
-                                    "${report.matchingFiles.size} match this library and ${report.missingFiles.size} are missing."
+                                    "${report.matchingFiles.size} match this library, ${report.missingFiles.size} missing, " +
+                                    "and ${report.obsoleteFiles.size} obsolete."
                             } catch (e: Exception) {
                                 message = "Folder scan failed: ${e.message}"
                             } finally { busy = false }
@@ -239,12 +257,24 @@ private fun CocoonApp(db: AppDatabase) {
                 }
                 existingReport?.let { report ->
                     Text(
-                        "Found ${report.totalDptFiles} DPT files · ${report.matchingFiles.size} already present · ${report.missingFiles.size} to create",
+                        "Found ${report.totalDptFiles} DPT files · ${report.matchingFiles.size} present · ${report.missingFiles.size} missing · ${report.obsoleteFiles.size} obsolete",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (report.matchingFiles.isNotEmpty()) {
                         Text("Already present: ${report.matchingFiles.take(5).joinToString()}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (report.obsoleteFiles.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { showCleanupConfirm = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Remove ${report.obsoleteFiles.size} obsolete DPT files")
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -302,6 +332,14 @@ private fun CocoonApp(db: AppDatabase) {
                             Text("Titles to update: $syncUpdateCount")
                             Text("Entries to remove: $syncRemoveCount")
                             Text("Obsolete DPT files to delete: ${orphanDptFiles.size}")
+                            if (orphanDptFiles.isNotEmpty()) {
+                                Text(
+                                    "To delete: ${orphanDptFiles.take(5).joinToString { it.name }}" +
+                                        if (orphanDptFiles.size > 5) " (+${orphanDptFiles.size - 5} more)" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text("DPT cleanup only removes readable .dpt files containing a [scummvm_id] target that is absent from this INI. Unrecognized or unreadable files are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (selectedTree == null) {
@@ -343,13 +381,20 @@ private fun CocoonApp(db: AppDatabase) {
                             busy = true
                             try {
                                 if (syncMode) {
+                                    val validIds = importPreview.map { it.scummvmId }.toSet()
                                     db.withTransaction {
                                         db.gameDao().clearAll()
                                         db.gameDao().replaceAll(importPreview)
                                     }
+                                    val toDelete = selectedTree?.let { tree ->
+                                        withContext(Dispatchers.IO) {
+                                            CocoonExporter(context).findOrphanedDptFiles(tree, validIds)
+                                        }
+                                    } ?: orphanDptFiles
                                     val cleanup = withContext(Dispatchers.IO) {
-                                        CocoonExporter(context).deleteOrphanedDptFiles(orphanDptFiles)
+                                        CocoonExporter(context).deleteOrphanedDptFiles(toDelete)
                                     }
+                                    existingReport = null
                                     message = "Sync complete: ${importPreview.size} games in library; removed ${syncRemoveCount}; deleted ${cleanup.deleted} obsolete DPT files." +
                                         if (cleanup.errors.isNotEmpty()) " Cleanup errors: ${cleanup.errors.joinToString()}" else ""
                                 } else {
@@ -559,7 +604,75 @@ private fun CocoonApp(db: AppDatabase) {
                 }
             )
         }
+
+        if (showCleanupConfirm) {
+            val obsolete = existingReport?.obsoleteFiles.orEmpty()
+            AlertDialog(
+                onDismissRequest = { if (!busy) showCleanupConfirm = false },
+                title = { Text("Remove obsolete DPT files (${obsolete.size})") },
+                text = {
+                    Column {
+                        Text(
+                            "These app-generated .dpt files reference ScummVM IDs not in your current library:",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                            items(obsolete, key = { it.uri.toString() }) { file ->
+                                Text("${file.name} (${file.targetId})", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    val cleanup = withContext(Dispatchers.IO) {
+                                        CocoonExporter(context).deleteOrphanedDptFiles(obsolete)
+                                    }
+                                    showCleanupConfirm = false
+                                    existingReport = selectedTree?.let { tree ->
+                                        withContext(Dispatchers.IO) {
+                                            CocoonExporter(context).inspect(tree, games)
+                                        }
+                                    }
+                                    message = "Deleted ${cleanup.deleted} obsolete DPT files." +
+                                        if (cleanup.errors.isNotEmpty()) " Errors: ${cleanup.errors.joinToString()}" else ""
+                                } catch (e: Exception) {
+                                    message = "Cleanup failed: ${e.message}"
+                                } finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && obsolete.isNotEmpty()
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCleanupConfirm = false }, enabled = !busy) { Text("Cancel") }
+                }
+            )
+        }
     }
+}
+
+private const val PREF_FOLDER_URI = "cocoon_folder_uri"
+
+private fun loadSavedTreeUri(context: Context, prefs: SharedPreferences): Uri? {
+    val raw = prefs.getString(PREF_FOLDER_URI, null) ?: return null
+    val uri = runCatching { raw.toUri() }.getOrNull() ?: return null
+    val hasPermission = context.contentResolver.persistedUriPermissions.any {
+        it.uri == uri && it.isReadPermission && it.isWritePermission
+    }
+    val exists = hasPermission && runCatching {
+        DocumentFile.fromTreeUri(context, uri)?.isDirectory == true
+    }.getOrDefault(false)
+    if (!exists) {
+        prefs.edit { remove(PREF_FOLDER_URI) }
+        return null
+    }
+    return uri
 }
 
 @Composable

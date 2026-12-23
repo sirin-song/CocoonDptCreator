@@ -22,8 +22,8 @@ android {
         applicationId = "com.cocoon.dptcreator"
         minSdk = 30
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.2.8"
+        versionCode = 10
+        versionName = "0.2.9"
     }
 
     signingConfigs {

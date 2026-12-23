@@ -55,7 +55,7 @@ JSON format:
 - Duplicate targets in an imported file are collapsed. Existing library entries are unchecked by default in the import preview and are never replaced by the import action.
 - Existing DPT detection scans the selected directory's top level and compares expected filenames using the app's title-based `.dpt` naming convention.
 - The export action rechecks existing filenames immediately before creating files and skips matches. It does not overwrite.
-- The selected folder URI is currently held for the app session; a later iteration can persist it across restarts.
+- The selected folder URI is persisted across app restarts once granted via Android's folder picker.
 - The ScummVM target IDs must match the actual ScummVM launch targets. The app does not query ScummVM's running process or infer target IDs from `gameid`.
 - This update has not been built or run in an Android emulator in this environment. Please run Gradle sync/build in Android Studio and report any errors for correction.
 
@@ -79,3 +79,8 @@ When a Cocoon ScummVM folder is selected, the synchronization preview also ident
 ### v0.2.8
 - Added **Fetch scummvm.ini from ScummVM server** to pull `scummvm.ini` directly over HTTP from ScummVM's built-in LAN web server (`Options → LAN → Run server`, port `12345`), with server address persistence and an in-dialog folder browser fallback.
 - Renamed **Cocoon folder** to **Cocoon ScummVM folder** for clarity.
+
+### v0.2.9
+- Persisted the selected **Cocoon ScummVM folder** URI across app restarts (with permission and folder validation on launch) and displayed the active folder name.
+- Improved obsolete `.dpt` cleanup via dual SAF query + `DocumentFile` enumeration, BOM-tolerant `[scummvm_id]` detection, and direct `DocumentsContract.deleteDocument` deletion.
+- Added obsolete `.dpt` file reporting and a **Remove obsolete DPT files** action under **Check existing DPT files**.
