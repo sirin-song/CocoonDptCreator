@@ -16,6 +16,10 @@ object GameListImporter {
     fun read(resolver: ContentResolver, uri: Uri): List<GameEntry> {
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("Could not read selected file.")
+        return readBytes(bytes)
+    }
+
+    fun readBytes(bytes: ByteArray): List<GameEntry> {
         val text = decodeText(bytes)
         val normalized = text.removePrefix("\uFEFF").trimStart()
         return when {
@@ -24,6 +28,8 @@ object GameListImporter {
             else -> parseCsv(text)
         }
     }
+
+    fun readIniBytes(bytes: ByteArray): List<GameEntry> = parseScummVmIni(decodeText(bytes))
 
     private fun decodeText(bytes: ByteArray): String = when {
         bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->

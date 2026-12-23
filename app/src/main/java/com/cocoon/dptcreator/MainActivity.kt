@@ -1,5 +1,6 @@
 package com.cocoon.dptcreator
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -7,11 +8,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Save
@@ -22,12 +28,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.cocoon.dptcreator.data.AppDatabase
 import com.cocoon.dptcreator.data.GameEntry
 import com.cocoon.dptcreator.importer.GameListImporter
+import com.cocoon.dptcreator.importer.ScummVmServerClient
+import com.cocoon.dptcreator.importer.ServerEntry
+import com.cocoon.dptcreator.importer.ServerFetchOutcome
 import com.cocoon.dptcreator.storage.CocoonExporter
 import com.cocoon.dptcreator.storage.ExistingDptReport
 import com.cocoon.dptcreator.storage.OrphanDptFile
@@ -61,6 +72,38 @@ private fun CocoonApp(db: AppDatabase) {
     var syncRemoveCount by remember { mutableIntStateOf(0) }
     var existingReport by remember { mutableStateOf<ExistingDptReport?>(null) }
 
+    val prefs = remember(context) { context.getSharedPreferences("cocoon_prefs", Context.MODE_PRIVATE) }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var serverAddress by remember {
+        mutableStateOf(prefs.getString("scummvm_server_url", ScummVmServerClient.DEFAULT_ADDRESS) ?: ScummVmServerClient.DEFAULT_ADDRESS)
+    }
+    var serverBusy by remember { mutableStateOf(false) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+    var serverBrowsePath by remember { mutableStateOf<String?>(null) }
+    var serverEntries by remember { mutableStateOf<List<ServerEntry>>(emptyList()) }
+
+    suspend fun prepareImportPreview(imported: List<GameEntry>, isIni: Boolean, readyMessage: String) {
+        importPreview = imported
+        syncMode = isIni
+        selectedImportIds = imported.filter { candidate ->
+            games.none { it.scummvmId.equals(candidate.scummvmId, ignoreCase = true) }
+        }.map { it.scummvmId }.toSet()
+        if (isIni) {
+            val incoming = imported.associateBy { it.scummvmId.lowercase() }
+            val current = games.associateBy { it.scummvmId.lowercase() }
+            syncAddCount = incoming.keys.count { it !in current }
+            syncUpdateCount = incoming.keys.count { key -> key in current && current[key]?.title != incoming[key]?.title }
+            syncRemoveCount = current.keys.count { it !in incoming }
+            orphanDptFiles = selectedTree?.let { tree ->
+                withContext(Dispatchers.IO) {
+                    CocoonExporter(context).findOrphanedDptFiles(tree, imported.map { it.scummvmId }.toSet())
+                }
+            } ?: emptyList()
+        }
+        message = readyMessage
+        existingReport = null
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -70,7 +113,7 @@ private fun CocoonApp(db: AppDatabase) {
             )
             selectedTree = uri
             existingReport = null
-            message = "Cocoon folder selected."
+            message = "Cocoon ScummVM folder selected."
         }
     }
 
@@ -85,27 +128,12 @@ private fun CocoonApp(db: AppDatabase) {
                         GameListImporter.isScummVmIni(context.contentResolver, uri)
                     }
                     val imported = withContext(Dispatchers.IO) { GameListImporter.read(context.contentResolver, uri) }
-                    importPreview = imported
-                    syncMode = isIni
-                    selectedImportIds = imported.filter { candidate ->
-                        games.none { it.scummvmId.equals(candidate.scummvmId, ignoreCase = true) }
-                    }.map { it.scummvmId }.toSet()
-                    if (isIni) {
-                        val incoming = imported.associateBy { it.scummvmId.lowercase() }
-                        val current = games.associateBy { it.scummvmId.lowercase() }
-                        syncAddCount = incoming.keys.count { it !in current }
-                        syncUpdateCount = incoming.keys.count { key -> key in current && current[key]?.title != incoming[key]?.title }
-                        syncRemoveCount = current.keys.count { it !in incoming }
-                        orphanDptFiles = selectedTree?.let { tree ->
-                            withContext(Dispatchers.IO) {
-                                CocoonExporter(context).findOrphanedDptFiles(tree, imported.map { it.scummvmId }.toSet())
-                            }
-                        } ?: emptyList()
-                        message = "ScummVM INI loaded. Review the synchronization plan."
-                    } else {
-                        message = "Review the ${imported.size} entries found in the selected file."
-                    }
-                    existingReport = null
+                    prepareImportPreview(
+                        imported = imported,
+                        isIni = isIni,
+                        readyMessage = if (isIni) "ScummVM INI loaded. Review the synchronization plan."
+                        else "Review the ${imported.size} entries found in the selected file."
+                    )
                 } catch (e: Exception) {
                     message = "Import failed: ${e.message}"
                 } finally { busy = false }
@@ -135,10 +163,14 @@ private fun CocoonApp(db: AppDatabase) {
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Text("${games.size} games in library", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(
                         onClick = { importPicker.launch(arrayOf("*/*")) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         enabled = !busy
                     ) {
                         Icon(Icons.Default.FileUpload, contentDescription = null)
@@ -147,12 +179,32 @@ private fun CocoonApp(db: AppDatabase) {
                     }
                     OutlinedButton(
                         onClick = { folderPicker.launch(selectedTree) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.3f).fillMaxHeight(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Cocoon folder")
+                        Text(
+                            "Cocoon ScummVM folder",
+                            maxLines = 2,
+                            textAlign = TextAlign.Center
+                        )
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        serverError = null
+                        serverBrowsePath = null
+                        serverEntries = emptyList()
+                        showServerDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy
+                ) {
+                    Icon(Icons.Default.CloudDownload, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fetch scummvm.ini from ScummVM server")
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -253,7 +305,7 @@ private fun CocoonApp(db: AppDatabase) {
                             Spacer(Modifier.height(8.dp))
                             Text("DPT cleanup only removes readable .dpt files containing a [scummvm_id] target that is absent from this INI. Unrecognized or unreadable files are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (selectedTree == null) {
-                                Text("No Cocoon folder selected: database will sync, but DPT files cannot be cleaned up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                Text("No Cocoon ScummVM folder selected: database will sync, but DPT files cannot be cleaned up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         } else {
                             Text("The section name from scummvm.ini is used as the ScummVM target. Existing library entries are unchecked by default.", style = MaterialTheme.typography.bodySmall)
@@ -316,6 +368,195 @@ private fun CocoonApp(db: AppDatabase) {
                     }
                 },
                 dismissButton = { TextButton(onClick = { importPreview = emptyList(); syncMode = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (showServerDialog) {
+            fun openServerPath(targetPath: String) {
+                scope.launch {
+                    serverBusy = true
+                    serverError = null
+                    try {
+                        val baseUrl = ScummVmServerClient.normalizeBaseUrl(serverAddress)
+                        prefs.edit { putString("scummvm_server_url", baseUrl) }
+                        serverAddress = baseUrl
+                        val entries = withContext(Dispatchers.IO) {
+                            ScummVmServerClient.listDirectory(baseUrl, targetPath)
+                        }
+                        serverBrowsePath = targetPath
+                        serverEntries = entries
+                    } catch (e: Exception) {
+                        serverError = e.message ?: "Failed to list directory."
+                    } finally {
+                        serverBusy = false
+                    }
+                }
+            }
+
+            fun downloadServerIni(remotePath: String) {
+                scope.launch {
+                    serverBusy = true
+                    serverError = null
+                    try {
+                        val baseUrl = ScummVmServerClient.normalizeBaseUrl(serverAddress)
+                        prefs.edit { putString("scummvm_server_url", baseUrl) }
+                        serverAddress = baseUrl
+                        val bytes = withContext(Dispatchers.IO) {
+                            ScummVmServerClient.downloadFile(baseUrl, remotePath)
+                        }
+                        val imported = withContext(Dispatchers.IO) {
+                            GameListImporter.readIniBytes(bytes)
+                        }
+                        showServerDialog = false
+                        prepareImportPreview(
+                            imported = imported,
+                            isIni = true,
+                            readyMessage = "ScummVM INI fetched from $remotePath. Review the synchronization plan."
+                        )
+                    } catch (e: Exception) {
+                        serverError = e.message ?: "Failed to download scummvm.ini."
+                    } finally {
+                        serverBusy = false
+                    }
+                }
+            }
+
+            AlertDialog(
+                onDismissRequest = { if (!serverBusy) showServerDialog = false },
+                title = { Text("Fetch scummvm.ini from server") },
+                text = {
+                    Column {
+                        Text(
+                            "In ScummVM go to Options → LAN → Run server (port 12345).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = serverAddress,
+                            onValueChange = { serverAddress = it },
+                            label = { Text("Server address") },
+                            placeholder = { Text(ScummVmServerClient.DEFAULT_ADDRESS) },
+                            singleLine = true,
+                            enabled = !serverBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        serverError?.let { err ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "$err\nIf ScummVM is on this device, keep it open in split-screen or check the LAN IP.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        serverBrowsePath?.let { path ->
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Folder: $path",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (path != "/") {
+                                    TextButton(
+                                        onClick = { openServerPath(ScummVmServerClient.parentPath(path)) },
+                                        enabled = !serverBusy
+                                    ) {
+                                        Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Up")
+                                    }
+                                }
+                            }
+                            LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                                items(serverEntries, key = { it.path }) { entry ->
+                                    val selectable = entry.isDirectory || entry.name.endsWith(".ini", ignoreCase = true)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !serverBusy && selectable) {
+                                                if (entry.isDirectory) openServerPath(entry.path)
+                                                else downloadServerIni(entry.path)
+                                            }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                                    ) {
+                                        Icon(
+                                            if (entry.isDirectory) Icons.Default.Folder else Icons.Default.Description,
+                                            contentDescription = null,
+                                            tint = if (entry.name.equals("scummvm.ini", ignoreCase = true))
+                                                MaterialTheme.colorScheme.secondary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            entry.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (selectable) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                serverBusy = true
+                                serverError = null
+                                try {
+                                    val baseUrl = ScummVmServerClient.normalizeBaseUrl(serverAddress)
+                                    prefs.edit { putString("scummvm_server_url", baseUrl) }
+                                    serverAddress = baseUrl
+                                    when (val outcome = withContext(Dispatchers.IO) {
+                                        ScummVmServerClient.fetchScummVmIniAuto(baseUrl)
+                                    }) {
+                                        is ServerFetchOutcome.Found -> {
+                                            val imported = withContext(Dispatchers.IO) {
+                                                GameListImporter.readIniBytes(outcome.bytes)
+                                            }
+                                            showServerDialog = false
+                                            prepareImportPreview(
+                                                imported = imported,
+                                                isIni = true,
+                                                readyMessage = "ScummVM INI fetched from ${outcome.remotePath}. Review the synchronization plan."
+                                            )
+                                        }
+                                        is ServerFetchOutcome.Browse -> {
+                                            serverBrowsePath = outcome.currentPath
+                                            serverEntries = outcome.entries
+                                            serverError = "scummvm.ini was not directly in ${outcome.currentPath}. Browse to it below."
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    serverError = e.message ?: "Could not connect to ScummVM server."
+                                } finally {
+                                    serverBusy = false
+                                }
+                            }
+                        },
+                        enabled = !serverBusy && serverAddress.isNotBlank()
+                    ) {
+                        if (serverBusy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (serverBusy) "Connecting…" else "Fetch INI")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showServerDialog = false },
+                        enabled = !serverBusy
+                    ) { Text("Cancel") }
+                }
             )
         }
     }

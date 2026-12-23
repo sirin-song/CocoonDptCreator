@@ -14,8 +14,8 @@ A native Android utility for creating ScummVM `.dpt` tag files for Cocoon Launch
 4. Run the `app` configuration on an Android 11+ device.
 
 ## Usage
-1. Tap **Import list** and select `scummvm.ini`, a supported CSV file, or a JSON list. INI imports show a preview; choose the profiles to add.
-2. Tap **Cocoon folder** and choose Cocoon's `scummvm` platform directory using Android's folder picker.
+1. Tap **Import list** and select `scummvm.ini`, a supported CSV file, or a JSON list — or tap **Fetch scummvm.ini from ScummVM server** to pull `scummvm.ini` directly over HTTP from ScummVM's built-in LAN server (`Options → LAN → Run server`, port `12345`).
+2. Tap **Cocoon ScummVM folder** and choose Cocoon's `scummvm` platform directory using Android's folder picker.
 3. Tap **Check existing DPT files** to scan the selected folder. The app reports how many `.dpt` files exist, which expected filenames already match this library, and which are missing.
 4. Tap **Generate & export DPT files**. Existing files are skipped, never overwritten.
 
@@ -74,4 +74,8 @@ JSON format:
 
 Importing a file named `scummvm.ini` now performs an authoritative synchronization: the Room library is replaced with the game entries from the INI, including updated descriptions/titles, and entries absent from the INI are removed. The manual add/edit/delete controls have been removed because Cocoon can only launch targets registered in ScummVM's configuration.
 
-When a Cocoon folder is selected, the synchronization preview also identifies app-format `.dpt` files by reading their embedded `[scummvm_id]` target. After confirmation, DPT files whose target is absent from the new INI are deleted. Unreadable or unrecognized DPT files are preserved. The user sees a preview before any changes are applied.
+When a Cocoon ScummVM folder is selected, the synchronization preview also identifies app-format `.dpt` files by reading their embedded `[scummvm_id]` target. After confirmation, DPT files whose target is absent from the new INI are deleted. Unreadable or unrecognized DPT files are preserved. The user sees a preview before any changes are applied.
+
+### v0.2.8
+- Added **Fetch scummvm.ini from ScummVM server** to pull `scummvm.ini` directly over HTTP from ScummVM's built-in LAN web server (`Options → LAN → Run server`, port `12345`), with server address persistence and an in-dialog folder browser fallback.
+- Renamed **Cocoon folder** to **Cocoon ScummVM folder** for clarity.
