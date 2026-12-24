@@ -76,9 +76,16 @@ object GameListImporter {
         val entries = sections.mapNotNull { (target, values) ->
             if (target.equals("scummvm", ignoreCase = true) ||
                 target.equals("cloud", ignoreCase = true)) return@mapNotNull null
-            if (values["gameid"].isNullOrBlank()) return@mapNotNull null
+            val gameId = values["gameid"]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = values["description"]?.takeIf { it.isNotBlank() } ?: target
-            GameEntry(scummvmId = target, title = title, enabled = true)
+            val sourcePath = values["path"]?.takeIf { it.isNotBlank() }
+            GameEntry(
+                scummvmId = target,
+                title = title,
+                enabled = true,
+                gameId = gameId,
+                sourcePath = sourcePath
+            )
         }.distinctBy { it.scummvmId }
 
         require(entries.isNotEmpty()) {

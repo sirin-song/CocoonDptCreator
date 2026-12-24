@@ -14,10 +14,11 @@ A native Android utility for creating ScummVM `.dpt` tag files for Cocoon Launch
 4. Run the `app` configuration on an Android 11+ device.
 
 ## Usage
-1. Tap **Import list** and select `scummvm.ini`, a supported CSV file, or a JSON list — or tap **Fetch scummvm.ini from ScummVM server** to pull `scummvm.ini` directly over HTTP from ScummVM's built-in LAN server (`Options → LAN → Run server`, port `12345`).
-2. Tap **Cocoon ScummVM folder** and choose Cocoon's `scummvm` platform directory using Android's folder picker.
-3. Tap **Check existing DPT files** to scan the selected folder. The app reports how many `.dpt` files exist, which expected filenames already match this library, and which are missing.
+1. Tap **Cocoon ScummVM folder** and choose Cocoon's `scummvm` platform directory using Android's folder picker (this unlocks importing, scanning, and exporting, and is remembered across restarts).
+2. Tap **Import list** and select `scummvm.ini`, a supported CSV file, or a JSON list — or tap **Fetch scummvm.ini from ScummVM server** to pull `scummvm.ini` directly over HTTP from ScummVM's built-in LAN server (`Options → LAN → Run server`, port `12345`).
+3. Tap **Check existing DPT files** to scan the selected folder. The app reports how many `.dpt` files exist, which expected filenames already match this library, and which are missing or obsolete.
 4. Tap **Generate & export DPT files**. Existing files are skipped, never overwritten.
+5. Tap the **?** icon in the top bar for built-in help, or **Ko-fi** ([ko-fi.com/funabuta](https://ko-fi.com/funabuta)) to support development.
 
 Each generated file contains exactly one ScummVM tag line, for example:
 
@@ -53,7 +54,7 @@ JSON format:
 ## Notes
 - CSV parsing remains a simple comma-separated parser; quoted commas are not handled.
 - Duplicate targets in an imported file are collapsed. Existing library entries are unchecked by default in the import preview and are never replaced by the import action.
-- Existing DPT detection scans the selected directory's top level and compares expected filenames using the app's title-based `.dpt` naming convention.
+- Existing DPT detection scans the selected directory's top level and compares expected filenames using the app's `Clean Name [scummvm_id].dpt` naming convention (trailing parenthetical platform/language metadata stripped).
 - The export action rechecks existing filenames immediately before creating files and skips matches. It does not overwrite.
 - The selected folder URI is persisted across app restarts once granted via Android's folder picker.
 - The ScummVM target IDs must match the actual ScummVM launch targets. The app does not query ScummVM's running process or infer target IDs from `gameid`.
@@ -84,3 +85,12 @@ When a Cocoon ScummVM folder is selected, the synchronization preview also ident
 - Persisted the selected **Cocoon ScummVM folder** URI across app restarts (with permission and folder validation on launch) and displayed the active folder name.
 - Improved obsolete `.dpt` cleanup via dual SAF query + `DocumentFile` enumeration, BOM-tolerant `[scummvm_id]` detection, and direct `DocumentsContract.deleteDocument` deletion.
 - Added obsolete `.dpt` file reporting and a **Remove obsolete DPT files** action under **Check existing DPT files**.
+
+### v0.3.0
+- Added in-app **Help** guide (`?` button, backed by `res/raw/help.txt`), tasteful **Ko-fi** support link ([ko-fi.com/funabuta](https://ko-fi.com/funabuta)), and **Settings** dialog (gear icon).
+- Required selecting **Cocoon ScummVM folder** before enabling import, server fetch, scan, and export actions.
+- Cleaned `.dpt` filenames to `<Clean Name> [<scummvm_id>].dpt` by stripping trailing balanced parenthetical platform/language tags.
+- Added **Experimental: ZIP Creator** tab (hidden behind **Settings → Experimental features** toggle, default OFF):
+  - Packs ScummVM game folders into uncompressed `STORED` (method 0) `.zip` archives named `<Clean Name> [<scummvm_id>].zip`, with game files and `.scummvm-meta.ini` directly at the ZIP root.
+  - Added Room `Migration(1, 2)` persisting `gameId` and `sourcePath` from `scummvm.ini` for automatic folder matching.
+  - Groups duplicate `path=` entries from `scummvm.ini` so you can choose a single target entry per shared folder, supports manual folder picking, optional OS-junk skipping, free-space check, progress/cancel, and partial-file cleanup.

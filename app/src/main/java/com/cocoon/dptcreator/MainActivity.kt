@@ -13,7 +13,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -22,15 +25,19 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -46,6 +53,7 @@ import com.cocoon.dptcreator.importer.ServerFetchOutcome
 import com.cocoon.dptcreator.storage.CocoonExporter
 import com.cocoon.dptcreator.storage.ExistingDptReport
 import com.cocoon.dptcreator.storage.OrphanDptFile
+import com.cocoon.dptcreator.ui.ZipCreatorTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +61,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "cocoon-games.db").build()
+        val db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "cocoon-games.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
         setContent { CocoonApp(db) }
     }
 }
@@ -62,6 +72,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CocoonApp(db: AppDatabase) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val games by db.gameDao().observeAll().collectAsState(initial = emptyList())
     val prefs = remember(context) { context.getSharedPreferences("cocoon_prefs", Context.MODE_PRIVATE) }
@@ -71,6 +82,12 @@ private fun CocoonApp(db: AppDatabase) {
     }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var experimentalZipEnabled by remember {
+        mutableStateOf(prefs.getBoolean(PREF_EXPERIMENTAL_ZIP, false))
+    }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var importPreview by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
     var selectedImportIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var syncMode by remember { mutableStateOf(false) }
@@ -162,18 +179,70 @@ private fun CocoonApp(db: AppDatabase) {
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Gamepad, contentDescription = null)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Cocoon DPT Creator", fontWeight = FontWeight.Bold)
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Gamepad, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Cocoon DPT Creator",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = {
+                                    runCatching { uriHandler.openUri(KOFI_URL) }
+                                        .onFailure { message = "Open $KOFI_URL in a browser to support." }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.LocalCafe,
+                                    contentDescription = "Support on Ko-fi",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            IconButton(onClick = { showHelpDialog = true }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.HelpOutline,
+                                    contentDescription = "Help",
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            IconButton(onClick = { showSettingsDialog = true }) {
+                                Icon(
+                                    Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    )
+                    if (experimentalZipEnabled) {
+                        PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
+                            Tab(
+                                selected = selectedTabIndex == 0,
+                                onClick = { selectedTabIndex = 0 },
+                                text = { Text("DPT Tags") }
+                            )
+                            Tab(
+                                selected = selectedTabIndex == 1,
+                                onClick = { selectedTabIndex = 1 },
+                                text = { Text("ZIP Creator") }
+                            )
                         }
                     }
-                )
+                }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            if (!experimentalZipEnabled || selectedTabIndex == 0) {
+                Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Text("${games.size} games in library", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -184,7 +253,7 @@ private fun CocoonApp(db: AppDatabase) {
                         onClick = { importPicker.launch(arrayOf("*/*")) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        enabled = !busy
+                        enabled = selectedTree != null && !busy
                     ) {
                         Icon(Icons.Default.FileUpload, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
@@ -193,7 +262,8 @@ private fun CocoonApp(db: AppDatabase) {
                     OutlinedButton(
                         onClick = { folderPicker.launch(selectedTree) },
                         modifier = Modifier.weight(1.3f).fillMaxHeight(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        enabled = !busy
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
@@ -213,7 +283,7 @@ private fun CocoonApp(db: AppDatabase) {
                         showServerDialog = true
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy
+                    enabled = selectedTree != null && !busy
                 ) {
                     Icon(Icons.Default.CloudDownload, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -224,7 +294,7 @@ private fun CocoonApp(db: AppDatabase) {
                     if (selectedTree != null) {
                         "Selected folder: ${selectedFolderName ?: "Cocoon ScummVM folder"}"
                     } else {
-                        "Select Cocoon's ScummVM directory to enable export."
+                        "Select Cocoon's ScummVM folder first to unlock import, sync, and export."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,7 +350,14 @@ private fun CocoonApp(db: AppDatabase) {
                 Spacer(Modifier.height(12.dp))
                 if (games.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("No games yet. Import your ScummVM scummvm.ini to synchronize the library.")
+                        Text(
+                            if (selectedTree == null) {
+                                "Select Cocoon ScummVM folder first, then import or fetch scummvm.ini."
+                            } else {
+                                "No games yet. Import or fetch your ScummVM scummvm.ini to synchronize the library."
+                            },
+                            textAlign = TextAlign.Center
+                        )
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -315,6 +392,12 @@ private fun CocoonApp(db: AppDatabase) {
                     Spacer(Modifier.height(10.dp))
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
+            }
+            } else {
+                ZipCreatorTab(
+                    games = games,
+                    modifier = Modifier.padding(padding)
+                )
             }
         }
 
@@ -654,10 +737,156 @@ private fun CocoonApp(db: AppDatabase) {
                 }
             )
         }
+
+        if (showHelpDialog) {
+            HelpDialog(
+                onDismiss = { showHelpDialog = false },
+                onOpenKofi = {
+                    runCatching { uriHandler.openUri(KOFI_URL) }
+                        .onFailure { message = "Open $KOFI_URL in a browser to support." }
+                }
+            )
+        }
+
+        if (showSettingsDialog) {
+            SettingsDialog(
+                experimentalZipEnabled = experimentalZipEnabled,
+                onToggleExperimentalZip = { enabled ->
+                    experimentalZipEnabled = enabled
+                    prefs.edit { putBoolean(PREF_EXPERIMENTAL_ZIP, enabled) }
+                    if (!enabled) selectedTabIndex = 0
+                },
+                serverAddress = serverAddress,
+                onServerAddressChange = { newAddr ->
+                    serverAddress = newAddr
+                    prefs.edit { putString("scummvm_server_url", newAddr) }
+                },
+                onDismiss = { showSettingsDialog = false }
+            )
+        }
     }
 }
 
 private const val PREF_FOLDER_URI = "cocoon_folder_uri"
+private const val PREF_EXPERIMENTAL_ZIP = "experimental_zip_creator"
+private const val KOFI_URL = "https://ko-fi.com/funabuta"
+
+@Composable
+private fun SettingsDialog(
+    experimentalZipEnabled: Boolean,
+    onToggleExperimentalZip: (Boolean) -> Unit,
+    serverAddress: String,
+    onServerAddressChange: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Experimental features", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Show the ZIP Creator tab for uncompressed (STORED / v0) .zip archives with .scummvm-meta.ini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = experimentalZipEnabled,
+                        onCheckedChange = onToggleExperimentalZip
+                    )
+                }
+                HorizontalDivider()
+                OutlinedTextField(
+                    value = serverAddress,
+                    onValueChange = onServerAddressChange,
+                    label = { Text("Default ScummVM server") },
+                    placeholder = { Text(ScummVmServerClient.DEFAULT_ADDRESS) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+private fun HelpDialog(
+    onDismiss: () -> Unit,
+    onOpenKofi: () -> Unit
+) {
+    val context = LocalContext.current
+    val helpLines = remember(context) {
+        runCatching {
+            context.resources.openRawResource(R.raw.help).bufferedReader(Charsets.UTF_8).use { it.readLines() }
+        }.getOrElse { listOf("Help content could not be loaded.") }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cocoon DPT Creator Help") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                helpLines.forEach { rawLine ->
+                    val line = rawLine.trimEnd()
+                    when {
+                        line.startsWith("## ") -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                line.removePrefix("## "),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        line.startsWith("- ") -> {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Text("• ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                Text(
+                                    line.removePrefix("- "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        line.isEmpty() -> Spacer(Modifier.height(2.dp))
+                        else -> {
+                            Text(line, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenKofi) {
+                Icon(
+                    Icons.Default.LocalCafe,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Support on Ko-fi", color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+    )
+}
 
 private fun loadSavedTreeUri(context: Context, prefs: SharedPreferences): Uri? {
     val raw = prefs.getString(PREF_FOLDER_URI, null) ?: return null

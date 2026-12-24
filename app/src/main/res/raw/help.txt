@@ -1,0 +1,40 @@
+## What Cocoon DPT Creator Does
+Cocoon DPT Creator generates .dpt launch tag files for ScummVM games so Cocoon Launcher can display and launch them directly.
+
+Each exported file is named Clean Game Name [scummvm_id].dpt (e.g. Broken Sword [sword1-win-gb].dpt) with trailing platform/language tags stripped, and contains a single tag line:
+[scummvm_id] sword1-win-gb
+
+## 1. Select Cocoon ScummVM Folder First
+- Tap "Cocoon ScummVM folder" and choose Cocoon's scummvm platform folder first to unlock importing, scanning, and exporting. The selected folder is remembered across app restarts.
+
+## 2. Fetch scummvm.ini from ScummVM Server
+On Android 11+, ScummVM keeps scummvm.ini inside private app storage. You can pull it directly via ScummVM's built-in LAN web server:
+- Open ScummVM and go to Options -> LAN -> Run server.
+- In ScummVM's LAN options, set /root/ Path to ScummVM data (int) so scummvm.ini sits at /root/scummvm.ini.
+- Tap "Fetch scummvm.ini from ScummVM server" and enter the IP shown in ScummVM (port 12345 is used automatically if omitted).
+- Tip: If ScummVM and Cocoon DPT Creator are on the same device, keep ScummVM visible in split-screen or a floating window while fetching so Android does not pause its server.
+- If scummvm.ini is inside a subfolder, the dialog lets you browse directories on the server and tap it directly.
+
+## 3. Import from Local File
+- Tap "Import list" to pick a scummvm.ini, CSV (title,scummvm_id), or JSON (games array) file.
+- Importing scummvm.ini performs an authoritative synchronization: the library mirrors the INI entries and previews any obsolete .dpt files to remove.
+- Importing CSV or JSON adds new entries without overwriting existing IDs.
+
+## 4. Check & Clean Up DPT Files
+- Tap "Check existing DPT files" to see how many expected .dpt files are already present, missing, or obsolete (referencing ScummVM IDs no longer in your library).
+- Use "Remove obsolete DPT files" if you want to clean up stale files immediately. Unreadable or non-[scummvm_id] .dpt files are always preserved.
+
+## 5. Generate & Export DPT Files
+- Tap "Generate & export DPT files" to create missing .dpt files.
+- Existing .dpt files are always skipped and never overwritten.
+
+## 6. Experimental: ZIP Creator Tab
+Open Settings (gear icon) and turn on Experimental features to reveal the ZIP Creator tab:
+- Packs ScummVM game folders into uncompressed STORED (method 0) .zip archives named Clean Name [scummvm_id].zip with game files and .scummvm-meta.ini at the ZIP root.
+- If multiple scummvm.ini entries share the same folder, tap the warning to choose which single entry to write.
+- Re-import or re-fetch scummvm.ini once after upgrading so game path= entries are saved for auto-matching.
+
+## Support & Links
+If you find Cocoon DPT Creator useful, you can support development on Ko-fi or check updates on GitHub:
+- Ko-fi: https://ko-fi.com/funabuta
+- GitHub: https://github.com/sirin-song/CocoonDptCreator

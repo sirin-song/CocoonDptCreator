@@ -7,5 +7,7 @@ import androidx.room.PrimaryKey
 data class GameEntry(
     @PrimaryKey val scummvmId: String,
     val title: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val gameId: String? = null,
+    val sourcePath: String? = null
 )
